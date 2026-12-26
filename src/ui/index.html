@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'">
+<title>Hardline</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar" id="bar">
+  <div class="logo raised-sm" aria-hidden="true">
+    <svg width="24" height="24" viewBox="0 0 64 64"><rect x="11" y="11" width="28" height="28" rx="7" fill="none" stroke="currentColor" stroke-width="4"></rect><rect x="25" y="25" width="28" height="28" rx="7" fill="none" stroke="currentColor" stroke-width="4"></rect><rect class="mark-accent" x="28" y="28" width="8" height="8" rx="2"></rect></svg>
+  </div>
+  <h1>Hardline</h1>
+  <div class="capsule inset" id="capsule" title="Shows whether the two machines can see each other"></div>
+  <div class="grow"></div>
+  <label class="search inset" title="Type to find a file by name">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
+    <input id="search" type="search" placeholder="Search" aria-label="Search shared files">
+  </label>
+  <button class="btn raised-sm press" id="add" title="Choose files to add. You can also drag them anywhere onto this window.">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"></path></svg>
+    <span>Add files</span>
+  </button>
+  <button class="icon-btn press" id="mini" aria-label="Minimal view" title="Shrink Hardline to a small box that stays on top. It shows only the drop space and what is moving right now.">
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l-5 5M12 4v4h4M3 17l5-5M8 16v-4H4"></path></svg>
+  </button>
+</header>
+
+<section class="mini-view" id="mini-view">
+  <div class="mini-top" id="mini-top">
+    <svg width="18" height="18" viewBox="0 0 64 64" aria-hidden="true"><rect x="11" y="11" width="28" height="28" rx="7" fill="none" stroke="currentColor" stroke-width="5"></rect><rect x="25" y="25" width="28" height="28" rx="7" fill="none" stroke="currentColor" stroke-width="5"></rect><rect class="mark-accent" x="28" y="28" width="8" height="8" rx="2"></rect></svg>
+    <span class="strong">Hardline</span>
+    <span class="grow"></span>
+    <button class="icon-btn small press" id="expand" aria-label="Full view" title="Back to the full window">
+      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8l5-5M13 3h4v4M8 12l-5 5M3 13v4h4"></path></svg>
+    </button>
+  </div>
+  <div class="well inset-deep mini-well" title="Drag files onto this box to add them">
+    <div class="round raised-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13V3M6 7l4-4 4 4M3 14v1.5A1.5 1.5 0 004.5 17h11a1.5 1.5 0 001.5-1.5V14"></path></svg></div>
+    <div class="well-title">Drop files here</div>
+  </div>
+  <div class="mini-live" id="mini-live" title="What is moving between the two machines right now"></div>
+</section>
+
+<main>
+  <section class="left">
+    <div class="tabs inset" id="tabs">
+      <button class="tab press" data-tab="files" title="Everything in the shared space">Files</button>
+      <button class="tab press" data-tab="activity" title="What changed and where">Activity</button>
+      <button class="tab press" data-tab="bin" title="Deleted files, kept for 30 days">Bin</button>
+    </div>
+    <div id="view-files" class="view">
+      <div class="well inset-deep" id="well">
+        <div class="round raised-sm" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13V3M6 7l4-4 4 4M3 14v1.5A1.5 1.5 0 004.5 17h11a1.5 1.5 0 001.5-1.5V14"></path></svg></div>
+        <div><div class="well-title">Drop files anywhere in this window</div><div class="muted" id="well-sub"></div></div>
+      </div>
+      <div class="panel raised" id="files"></div>
+    </div>
+    <div id="view-activity" class="view" hidden><div class="panel raised" id="activity"></div></div>
+    <div id="view-bin" class="view" hidden>
+      <div class="bin-head"><div class="muted">Deleted files are kept here for 30 days, then removed for good.</div><button class="btn small raised-sm press" id="empty-bin" title="Remove everything in the bin on this machine for good">Empty bin</button></div>
+      <div class="panel raised" id="bin"></div>
+    </div>
+  </section>
+
+  <aside class="right">
+    <div class="panel raised features">
+      <h2>Features</h2>
+      <div class="muted small">Switch anything on or off</div>
+      <div id="switches"></div>
+    </div>
+    <div class="stats">
+      <div class="stat inset"><div class="muted small">Link</div><div class="strong" id="stat-link"></div></div>
+      <div class="stat inset"><div class="muted small">Shared</div><div class="strong" id="stat-shared"></div></div>
+    </div>
+    <div class="links">
+      <button class="quiet press" id="open-folder" title="Open the real folder on this computer that holds the shared files">Open the shared folder</button>
+      <button class="quiet press" id="unpair" title="Stop this computer talking to the other one. You can pair again afterwards.">Forget the other machine</button>
+    </div>
+  </aside>
+</main>
+
+<div class="status glass" id="status"></div>
+<div class="toast glass" id="toast" hidden></div>
+<div class="drop-veil" id="veil" hidden><div class="veil-card raised">Let go to add to Hardline</div></div>
+<div class="modal" id="pair" hidden>
+  <div class="modal-card raised">
+    <h2 id="pair-title"></h2>
+    <p class="muted">Check this code is the same on both screens. You only do this once.</p>
+    <div class="code inset" id="pair-code"></div>
+    <div class="modal-actions">
+      <button class="btn raised-sm press" id="pair-no">Not now</button>
+      <button class="btn raised-sm press strong" id="pair-yes">Pair</button>
+    </div>
+    <p class="muted small" id="pair-wait" hidden>Waiting for the other machine to press Pair.</p>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

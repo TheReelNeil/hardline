@@ -1,0 +1,69 @@
+{
+  "name": "hardline",
+  "productName": "Hardline",
+  "version": "0.1.0",
+  "description": "A shared folder between two computers joined by a cable",
+  "main": "src/main.js",
+  "author": "Neil Wake",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run.js",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.hardline.desktop",
+    "productName": "Hardline",
+    "artifactName": "Hardline-${version}-${os}.${ext}",
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "build/tray*.png",
+      "build/drag.png"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "icon": "build/icon.png",
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Hardline uses the local network to find your other computer and keep the shared folder in step.",
+        "NSBonjourServices": [
+          "_hardline._tcp"
+        ]
+      }
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Hardline"
+    },
+    "afterPack": "build/adhoc-sign.js"
+  }
+}
