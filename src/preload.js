@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('hardline', {
   clipUse: (id) => ipcRenderer.invoke('clip-use', id),
   clipClear: () => ipcRenderer.invoke('clip-clear'),
   battery: (b) => ipcRenderer.send('battery', b),
+  updateInstall: () => ipcRenderer.invoke('update-install'),
+  updateCheck: () => ipcRenderer.invoke('update-check'),
   testSpeed: () => ipcRenderer.invoke('test-speed'),
   setMini: (on) => ipcRenderer.invoke('set-mini', on),
   pair: (accept) => ipcRenderer.invoke('pair', accept),

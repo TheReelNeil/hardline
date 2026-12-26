@@ -1,7 +1,7 @@
 {
   "name": "hardline",
   "productName": "Hardline",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A shared folder between two computers joined by a cable",
   "main": "src/main.js",
   "author": "Neil Wake",
@@ -37,6 +37,12 @@
           "arch": [
             "universal"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
         }
       ],
       "category": "public.app-category.utilities",
@@ -46,7 +52,9 @@
         "NSBonjourServices": [
           "_hardline._tcp"
         ]
-      }
+      },
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false
     },
     "win": {
       "target": [
@@ -64,6 +72,17 @@
       "perMachine": false,
       "shortcutName": "Hardline"
     },
-    "afterPack": "build/adhoc-sign.js"
+    "afterPack": "build/adhoc-sign.js",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "TheReelNeil",
+        "repo": "hardline",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

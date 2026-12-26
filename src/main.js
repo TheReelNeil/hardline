@@ -12,6 +12,31 @@ if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 const isMac = process.platform === 'darwin';
 const asset = (n) => path.join(__dirname, '..', 'build', n);
 let win = null, tray = null, engine = null, quitting = false;
+const RELEASES = 'https://github.com/TheReelNeil/hardline/releases/latest';
+let update = { status: 'idle', version: null, pct: 0 };
+let updater = null;
+
+// Automatic updates. Hardline looks for a newer build, downloads it quietly, and installs it
+// the next time the app is closed, or straight away from the Restart to update button.
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  let autoUpdater;
+  try { ({ autoUpdater } = require('electron-updater')); } catch (e) { return; }
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.logger = null;
+  const set = (o) => { update = Object.assign({}, update, o); push(); };
+  autoUpdater.on('update-available', (i) => set({ status: 'downloading', version: i.version, pct: 0 }));
+  autoUpdater.on('download-progress', (p) => set({ status: 'downloading', pct: Math.floor(p.percent || 0) }));
+  autoUpdater.on('update-downloaded', (i) => set({ status: 'ready', version: i.version }));
+  autoUpdater.on('update-not-available', () => set({ status: 'idle', version: null }));
+  // If a newer version was found but could not be put in place by itself, offer the download page instead.
+  autoUpdater.on('error', () => { if (update.version && update.status !== 'ready') set({ status: 'manual' }); });
+  const check = () => { autoUpdater.checkForUpdates().catch(() => {}); };
+  setTimeout(check, 8000);
+  setInterval(check, 3 * 3600 * 1000);
+  updater = { check, install: () => { quitting = true; autoUpdater.quitAndInstall(false, true); } };
+}
 let local = {};
 const localFile = () => path.join(app.getPath('userData'), 'local.json');
 
@@ -71,7 +96,7 @@ function showWindow() { if (!win) return; if (win.isMinimized()) win.restore(); 
 
 function fullState() {
   return Object.assign(engine.state(), {
-    platform: process.platform, startAtLogin: !!local.startAtLogin, mini: !!local.mini,
+    platform: process.platform, startAtLogin: !!local.startAtLogin, mini: !!local.mini, version: app.getVersion(), update,
     clips: engine.settings.clipHistory ? clips.map((x) => ({ id: x.id, t: x.t, kind: x.kind, from: x.from, preview: x.kind === 'text' ? x.text.slice(0, 240) : x.label, thumb: x.thumb || null })) : [],
   });
 }
@@ -194,7 +219,7 @@ function sendStatus() {
   if (!engine) return;
   let onBattery = false, idle = 0;
   try { onBattery = powerMonitor.isOnBatteryPower(); idle = powerMonitor.getSystemIdleTime(); } catch (e) {}
-  engine.sendStatus({ battery: battery ? Math.round(battery.level * 100) : null, charging: battery ? !!battery.charging : false, onBattery, idle, locked });
+  engine.sendStatus({ battery: battery ? Math.round(battery.level * 100) : null, charging: battery ? !!battery.charging : false, onBattery, idle, locked, version: app.getVersion() });
 }
 
 // ---------- thumbnails ----------
@@ -295,6 +320,9 @@ app.whenReady().then(async () => {
     push();
   });
   ipcMain.handle('set-mini', (_e, on) => setMini(!!on));
+  ipcMain.handle('update-install', () => { if (updater && update.status === 'ready') updater.install(); else shell.openExternal(RELEASES); });
+  ipcMain.handle('update-check', () => { if (updater) updater.check(); return !!updater; });
+  setupUpdates();
   ipcMain.handle('open-on-peer', (_e, name) => safeName(name) && engine.openOnPeer({ kind: 'file', name }));
   ipcMain.handle('open-url-on-peer', (_e, url) => typeof url === 'string' && /^https?:\/\//i.test(url) && url.length < 4000 && engine.openOnPeer({ kind: 'url', url }));
   ipcMain.handle('watch-add', async () => {

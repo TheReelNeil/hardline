@@ -12,6 +12,7 @@ jobs:
   build:
     strategy:
       fail-fast: false
+      max-parallel: 1          # one after the other, so both add their files to the same release
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
@@ -22,30 +23,28 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # The same two-machine test set, run on real Windows and real macOS.
+      # The two-machine test set, run on real Windows and real macOS.
       - run: npm test
-      - run: npm run dist
+      # Every build gets its own rising version number, which is what lets installed copies see it as newer.
+      - name: Set the version for this build
+        shell: bash
+        run: npm version "0.3.${{ github.run_number }}" --no-git-tag-version
+      - name: Build, sign and release
+        shell: bash
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Hardline-${{ matrix.os }}
-          path: |
-            dist/*.exe
-            dist/*.dmg
-          if-no-files-found: error
-
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: out
-          merge-multiple: true
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Hardline build ${{ github.run_number }}
-          body: Windows installer (.exe) and Mac app (.dmg). Built automatically from the latest code.
-          files: out/*
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAC_CERT: ${{ secrets.CSC_LINK }}
+          MAC_CERT_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ] && [ -n "$MAC_CERT" ]; then
+            export CSC_LINK="$MAC_CERT" CSC_KEY_PASSWORD="$MAC_CERT_PASSWORD"
+            echo "Signing with the Apple developer certificate and sending to Apple to be checked"
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            echo "No Apple certificate set up for this build"
+          fi
+          npx electron-builder --publish always

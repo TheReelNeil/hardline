@@ -397,7 +397,7 @@ class Engine extends EventEmitter {
       case 'clip': if (this.settings.clipboard) this.emit('clipboard', o); break;
       case 'note': this._noteIn(o); break;
       case 'note-ack': if (o.at === this.note.at && this.note.base !== this.note.at) { this.note.base = this.note.at; this._saveNote(); } break;
-      case 'status': if (o.s && typeof o.s === 'object') { this.peerStatus = { battery: typeof o.s.battery === 'number' ? o.s.battery : null, charging: !!o.s.charging, onBattery: !!o.s.onBattery, idle: Number(o.s.idle) || 0, locked: !!o.s.locked, at: Date.now() }; this.emit('change'); } break;
+      case 'status': if (o.s && typeof o.s === 'object') { this.peerStatus = { battery: typeof o.s.battery === 'number' ? o.s.battery : null, charging: !!o.s.charging, onBattery: !!o.s.onBattery, idle: Number(o.s.idle) || 0, locked: !!o.s.locked, version: typeof o.s.version === 'string' ? o.s.version.slice(0, 20) : null, at: Date.now() }; this.emit('change'); } break;
       case 'open': if (this.settings.open && (o.kind === 'file' || o.kind === 'url')) this.emit('open-request', o); break;
       case 'probe': this.probeRx = o.id; break;
       case 'probe-end': if (this.probeRx === o.id) this.probeRx = null; link.sendJson({ t: 'probe-ack', id: o.id }); break;

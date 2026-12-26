@@ -147,9 +147,20 @@ function renderPeer() {
   if (S.status === 'connected' && p) {
     const power = p.battery == null ? '' : (p.onBattery || p.battery < 100) ? p.battery + '% ' + (p.charging ? 'and charging' : 'on battery') : 'On mains power';
     const use = p.locked ? 'Screen locked' : p.idle < 120 ? 'In use' : 'Idle for ' + dur(p.idle);
-    sub = (power ? power + '. ' : '') + use + '.';
+    sub = (power ? power + '. ' : '') + use + '.' + (p.version && S.version && p.version !== S.version ? ' It is on version ' + p.version + ', this machine is on ' + S.version + '.' : '');
   }
   $('stat-peer-sub').textContent = sub;
+}
+function renderUpdate() {
+  const u = S.update || { status: 'idle' };
+  const show = u.status === 'downloading' || u.status === 'ready' || u.status === 'manual';
+  $('update').hidden = !show;
+  $('version').textContent = 'Version ' + S.version + '. Check for updates';
+  if (!show) return;
+  $('update-title').textContent = u.status === 'ready' ? 'Version ' + u.version + ' is ready' : u.status === 'manual' ? 'Version ' + u.version + ' is out' : 'Downloading version ' + u.version;
+  $('update-sub').textContent = u.status === 'ready' ? 'It installs when you close Hardline, or now.' : u.status === 'manual' ? 'It could not install by itself on this machine.' : (u.pct || 0) + '% so far. Nothing to do.';
+  $('update-btn').hidden = u.status === 'downloading';
+  $('update-btn').textContent = u.status === 'ready' ? 'Restart to update' : 'Get it';
 }
 function renderSwitches() {
   const box = $('switches');
@@ -220,7 +231,7 @@ function render() {
   if (!S) return;
   const hidden = { clips: !S.settings.clipHistory, notes: !S.settings.notes };
   if (hidden[tab]) tab = 'files';
-  renderBar(); renderFiles(); renderActivity(); renderBin(); renderClips(); renderWatches(); renderPeer(); renderSwitches(); renderStats(); renderMini(); renderPair();
+  renderBar(); renderFiles(); renderActivity(); renderBin(); renderClips(); renderWatches(); renderPeer(); renderUpdate(); renderSwitches(); renderStats(); renderMini(); renderPair();
   for (const t of document.querySelectorAll('.tab')) t.hidden = !!hidden[t.dataset.tab];
   for (const t of document.querySelectorAll('.tab')) { t.classList.toggle('on', t.dataset.tab === tab); t.setAttribute('aria-pressed', t.dataset.tab === tab ? 'true' : 'false'); }
   for (const v of ['files', 'activity', 'bin', 'clips', 'notes']) $('view-' + v).hidden = v !== tab;
@@ -241,6 +252,8 @@ $('tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab');
 $('search').addEventListener('input', (e) => { query = e.target.value.trim().toLowerCase(); tab = 'files'; render(); });
 $('add').addEventListener('click', () => H.addDialog());
 $('mini').addEventListener('click', () => H.setMini(true));
+$('update-btn').addEventListener('click', () => H.updateInstall());
+$('version').addEventListener('click', () => H.updateCheck().then((ok) => toast({ text: ok ? 'Checking for a newer version.' : 'Updates only work in the installed app.' })));
 $('stat-link-box').addEventListener('click', () => H.testSpeed());
 $('expand').addEventListener('click', () => H.setMini(false));
 $('mini-top').classList.add(H.platform === 'win32' ? 'win' : 'other');
