@@ -96,8 +96,10 @@ main { flex: 1; min-height: 0; display: flex; gap: 28px; padding: 26px 24px 0; }
 .switch .knob { width: 24px; height: 24px; border-radius: 50%; background: var(--s); box-shadow: 3px 3px 6px var(--sd), -2px -2px 5px var(--sl); display: flex; align-items: center; justify-content: center; transition: transform .28s cubic-bezier(.3,.7,.2,1); }
 .switch .knob .led { width: 6px; height: 6px; }
 .switch[aria-checked="true"] .knob { transform: translateX(26px); }
-.stats { display: flex; gap: 14px; flex: none; }
-.stat { flex: 1; min-width: 0; padding: 14px 16px; border-radius: 18px; }
+.stats { display: flex; flex-direction: column; align-items: stretch; gap: 14px; flex: none; }
+.stat { flex: 1; min-width: 0; padding: 14px 16px; border-radius: 18px; text-align: left; align-self: stretch; }
+button.stat { display: block; }
+#stat-link-sub { margin-top: 2px; }
 .links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: none; }
 .quiet { padding: 8px 12px; border-radius: 999px; font-size: 13px; color: var(--muted); }
 .quiet:hover { color: var(--ink); }

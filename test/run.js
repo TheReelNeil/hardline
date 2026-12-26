@@ -51,6 +51,9 @@ async function join(a, b) { b.connect('127.0.0.1', a.port); await waitFor(() => 
   ok(codes.PC && codes.PC === codes.Mac, 'both machines showed the same pairing code (' + codes.PC + ')');
   ok(A.device.peer.id === B.device.id && B.device.peer.id === A.device.id, 'each machine remembers the other');
 
+  await waitFor(() => A.linkSpeed > 0 && A.linkSpeed === B.linkSpeed, 'link speed measured');
+  ok(true, 'the link speed is measured after connecting and both machines show the same figure (' + (A.linkSpeed / 1048576).toFixed(0) + ' MB a second here)');
+
   console.log('Live changes');
   write(A, 'quote.txt', 'version one');
   await waitFor(() => has(B, 'quote.txt') && read(B, 'quote.txt') === 'version one', 'new file reaches the Mac');

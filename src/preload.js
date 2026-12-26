@@ -7,7 +7,9 @@ contextBridge.exposeInMainWorld('hardline', {
   onState: (fn) => ipcRenderer.on('state', (_e, s) => fn(s)),
   onToast: (fn) => ipcRenderer.on('toast', (_e, t) => fn(t)),
   addDialog: () => ipcRenderer.invoke('add-dialog'),
-  addFiles: (files) => ipcRenderer.invoke('add-paths', Array.from(files).map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
+  // One file at a time: a whole list of dropped files does not survive being handed across to this side.
+  pathFor: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch (e) { return ''; } },
+  addPaths: (paths) => ipcRenderer.invoke('add-paths', paths),
   remove: (name) => ipcRenderer.invoke('remove', name),
   restore: (id) => ipcRenderer.invoke('restore', id),
   binDelete: (id) => ipcRenderer.invoke('bin-delete', id),
@@ -17,6 +19,7 @@ contextBridge.exposeInMainWorld('hardline', {
   dragOut: (name) => ipcRenderer.send('drag-out', name),
   set: (key, value) => ipcRenderer.invoke('set', key, value),
   setLocal: (key, value) => ipcRenderer.invoke('set-local', key, value),
+  testSpeed: () => ipcRenderer.invoke('test-speed'),
   setMini: (on) => ipcRenderer.invoke('set-mini', on),
   pair: (accept) => ipcRenderer.invoke('pair', accept),
   unpair: () => ipcRenderer.invoke('unpair'),

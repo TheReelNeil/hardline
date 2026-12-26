@@ -40,6 +40,12 @@ function ago(t) {
   if (days < 7) return 'on ' + d.toLocaleDateString(undefined, { weekday: 'long' });
   return 'on ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
+function dur(secs) {
+  if (secs < 1.5) return '1 second';
+  if (secs < 90) return Math.round(secs) + ' seconds';
+  const m = Math.round(secs / 60);
+  return m + (m === 1 ? ' minute' : ' minutes');
+}
 const peer = () => (S && S.peer) || 'the other machine';
 const FOLDER = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M2 6a2 2 0 012-2h4l2 2h6a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2z"></path></svg>';
 const ICON_OUT = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H5a1 1 0 00-1 1v10a1 1 0 001 1h3M12 6l4 4-4 4M16 10H8"></path></svg>';
@@ -127,7 +133,15 @@ function renderSwitches() {
   }
 }
 function renderStats() {
-  $('stat-link').textContent = S.status !== 'connected' ? 'Not connected' : (S.kind === 'wifi' ? 'Wi-Fi' : 'Cable') + (S.speed > 1024 ? ', ' + size(S.speed) + '/s' : '');
+  $('stat-link').textContent = S.status !== 'connected' ? 'Not connected' : (S.kind === 'wifi' ? 'Wi-Fi' : 'Cable');
+  let sub = '';
+  if (S.status === 'connected') {
+    if (S.speed > 1024) sub = 'Copying at ' + size(S.speed) + ' a second';
+    else if (S.testing) sub = 'Measuring the speed';
+    else if (S.linkSpeed > 1024) sub = 'About ' + size(S.linkSpeed) + ' a second. 1 GB takes about ' + dur(1073741824 / S.linkSpeed) + '.';
+    else sub = 'Click to measure the speed';
+  }
+  $('stat-link-sub').textContent = sub;
   $('stat-shared').textContent = S.files.length + (S.files.length === 1 ? ' item, ' : ' items, ') + size(S.total);
   $('unpair').hidden = !S.peer;
   let html;
@@ -191,6 +205,7 @@ $('tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab');
 $('search').addEventListener('input', (e) => { query = e.target.value.trim().toLowerCase(); tab = 'files'; render(); });
 $('add').addEventListener('click', () => H.addDialog());
 $('mini').addEventListener('click', () => H.setMini(true));
+$('stat-link-box').addEventListener('click', () => H.testSpeed());
 $('expand').addEventListener('click', () => H.setMini(false));
 $('mini-top').classList.add(H.platform === 'win32' ? 'win' : 'other');
 $('open-folder').addEventListener('click', () => H.openFolder());
@@ -233,7 +248,10 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   depth = 0; $('veil').hidden = true;
   if (draggingOut) { draggingOut = false; return; }
-  if (e.dataTransfer.files.length) { tab = 'files'; H.addFiles(e.dataTransfer.files); }
+  const paths = [];
+  for (const f of Array.from(e.dataTransfer.files || [])) { const p = H.pathFor(f); if (p) paths.push(p); }
+  if (paths.length) { tab = 'files'; H.addPaths(paths); render(); }
+  else if (e.dataTransfer.files && e.dataTransfer.files.length) toast({ text: 'That could not be added. Try the Add files button instead.' });
 });
 
 H.onState((s) => { S = s; render(); });

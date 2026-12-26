@@ -218,6 +218,7 @@ app.whenReady().then(async () => {
     push();
   });
   ipcMain.handle('set-mini', (_e, on) => setMini(!!on));
+  ipcMain.handle('test-speed', () => engine.testSpeed());
   ipcMain.handle('pair', (_e, yes) => (yes ? engine.pairAccept() : engine.pairReject()));
   ipcMain.handle('unpair', () => engine.unpair());
   ipcMain.handle('thumb', (_e, name) => (safeName(name) ? thumb(name) : null));

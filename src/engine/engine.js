@@ -55,6 +55,7 @@ class Engine extends EventEmitter {
     this.link = null; this.pairing = null; this.rx = null; this.tx = null;
     this.txQ = []; this.txBusy = false;
     this.nextId = 1; this.clock = 0; this.pairedAt = 0; this.lastProgress = 0;
+    this.linkSpeed = 0; this.probing = false; this.probeWait = null; this.probeRx = null;
     this.winRules = o.winRules === undefined ? process.platform === 'win32' : o.winRules;
     this.log = o.log || (() => {});
   }
@@ -295,6 +296,35 @@ class Engine extends EventEmitter {
       for (const [p, e] of this.index) entries[p] = pub(e);
       link.sendJson({ t: 'index', entries });
     });
+    // One side measures the link shortly after connecting, if nothing is copying.
+    setTimeout(() => { if (this.link === link && this.device.id < link.peerId) this.testSpeed(); }, 1500);
+    this.emit('change');
+  }
+
+  // ---------- measuring the link ----------
+  // Sends throwaway data for about a second and times how long the other machine takes to receive it all.
+  async testSpeed() {
+    const link = this.link;
+    if (!link || this.probing || this.rx || this.tx || this.wants.size || this.txQ.length) return;
+    this.probing = true;
+    this.emit('change');
+    const id = (0x80000000 | (this.nextId++ & 0x7fffffff)) >>> 0;
+    const chunk = crypto.randomBytes(CHUNK);
+    const t0 = Date.now();
+    let sent = 0;
+    link.sendJson({ t: 'probe', id });
+    while (Date.now() - t0 < 1200 && sent < 96 * 1024 * 1024 && !link.closed && !this.rx && !this.tx) {
+      await link.sendData(id, chunk);
+      sent += chunk.length;
+    }
+    this.probeWait = { id, sent, t0 };
+    link.sendJson({ t: 'probe-end', id });
+    setTimeout(() => { if (this.probeWait && this.probeWait.id === id) { this.probeWait = null; this.probing = false; this.emit('change'); } }, 15000);
+  }
+  _setSpeed(bps, tell) {
+    if (!(bps > 0) || !isFinite(bps)) return;
+    this.linkSpeed = Math.round(bps);
+    if (tell) this._send({ t: 'speed', bps: this.linkSpeed });
     this.emit('change');
   }
   _linkClosed(link) {
@@ -305,6 +335,7 @@ class Engine extends EventEmitter {
       if (this.rx && this.rx.ws) this.rx.ws.destroy();
       this.rx = null;
       this.wants.clear(); this.retry.clear(); this.txQ = [];
+      this.probing = false; this.probeWait = null; this.probeRx = null; this.linkSpeed = 0;
       if (!link.quiet) this._act('Link lost. Changes will catch up when it is back.');
     }
     this.emit('change');
@@ -358,6 +389,17 @@ class Engine extends EventEmitter {
         }
         break;
       case 'clip': if (this.settings.clipboard) this.emit('clipboard', o); break;
+      case 'probe': this.probeRx = o.id; break;
+      case 'probe-end': if (this.probeRx === o.id) this.probeRx = null; link.sendJson({ t: 'probe-ack', id: o.id }); break;
+      case 'probe-ack': {
+        const w = this.probeWait;
+        if (!w || w.id !== o.id) break;
+        this.probeWait = null; this.probing = false;
+        const secs = (Date.now() - w.t0) / 1000;
+        if (w.sent > 0 && secs > 0) this._setSpeed(w.sent / secs, true); else this.emit('change');
+        break;
+      }
+      case 'speed': if (o.bps > 0) this._setSpeed(o.bps, false); break;
     }
   }
   _saveSettings() { U.writeJson(path.join(this.dataDir, 'settings.json'), { s: this.settings, at: this.settingsAt }); }
@@ -461,6 +503,7 @@ class Engine extends EventEmitter {
     })().catch((e) => this.log('rx start', e.message));
   }
   _data(link, id, buf) {
+    if (this.probeRx !== null && id === this.probeRx) return;      // speed test data, thrown away
     const rx = this.rx;
     if (link !== this.link || !rx || rx.id !== id || !rx.ws || rx.ending) return;
     rx.got += buf.length;
@@ -477,6 +520,7 @@ class Engine extends EventEmitter {
     const rx = this.rx;
     if (!rx || rx.ending) return;
     rx.ending = true;
+    rx.tEnd = Date.now();
     if (this.link) this.link.resume();                           // reading may have been held back while the disk caught up
     const fin = () => this.run(() => this._finalize(rx));
     if (rx.ws) rx.ws.end(fin); else fin();
@@ -505,6 +549,9 @@ class Engine extends EventEmitter {
         this._dirty();
         this._send({ t: 'ack', path: p, rev: R.rev });
         this._act(baseName(p) + (L && !L.del ? ' changed on ' : ' added on ') + this.peerName);
+        // A real copy is the best measure of the link, so a decent sized one updates the figure.
+        const bytes = R.size - (rx.from || 0), secs = ((rx.tEnd || Date.now()) - rx.t0) / 1000;
+        if (bytes >= 8 * 1024 * 1024 && secs > 0.2) this._setSpeed(bytes / secs, true);
       }
     } catch (e) {
       this.log('finalize', e.message);                            // usually the file is open in another program
@@ -755,6 +802,8 @@ class Engine extends EventEmitter {
       total: files.reduce((n, f) => n + f.size, 0),
       allSynced: files.every((f) => f.state === 'both'),
       speed: this.speed(),
+      linkSpeed: this.linkSpeed,
+      testing: this.probing,
       bin: this.bin.map((g) => ({ id: g.id, name: g.name, when: g.when, by: g.by, size: g.size, count: g.count, dir: g.dir, daysLeft: Math.max(0, BIN_DAYS - Math.floor((Date.now() - g.when) / 86400000)) })),
       activity: this.activity.slice(0, 80),
       sharedDir: this.sharedDir,
