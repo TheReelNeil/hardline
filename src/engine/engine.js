@@ -364,7 +364,7 @@ class Engine extends EventEmitter {
   setSetting(k, v) {
     if (!(k in DEFAULTS)) return;
     this.settings[k] = !!v;
-    this.settingsAt = Date.now();
+    this.settingsAt = Math.max(Date.now(), this.settingsAt + 1);   // two quick changes must never share a timestamp
     this._saveSettings();
     this._send({ t: 'settings', s: this.settings, at: this.settingsAt });
     if (k === 'wifi' && !v && this.link && this.link.kind === 'wifi') this.link.close();
