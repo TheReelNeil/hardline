@@ -451,6 +451,7 @@ class Engine extends EventEmitter {
       try { const st = await fsp.stat(rx.part); if (this.settings.resume && st.size <= R.size) offset = st.size; } catch (e) {}
       if (this.rx !== rx) return;
       rx.got = rx.from = offset;
+      if (offset) this.lastResume = { path: p, from: offset };
       if (R.size === 0) await fsp.writeFile(rx.part, '');
       if (offset === R.size) return this._rxEnd();               // the whole file was already here from an earlier try
       rx.ws = fs.createWriteStream(rx.part, { flags: offset ? 'a' : 'w' });

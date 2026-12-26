@@ -136,12 +136,13 @@ async function join(a, b) { b.connect('127.0.0.1', a.port); await waitFor(() => 
   await cut(A, B);
   const partSize = fs.statSync(partFile).size;
   ok(partSize > 0 && partSize < big.length, 'pulling the cable mid copy leaves ' + (partSize / 1048576).toFixed(0) + ' MB safely parked');
-  let resumedFrom = 0;
-  B.on('progress', () => { if (B.rx && B.rx.from) resumedFrom = B.rx.from; });
+  B.lastResume = null;
   B.connect('127.0.0.1', A.port);
   await waitFor(() => has(B, 'site video.bin'), 'big copy finished', 30000);
   await settled(A, B);
-  ok(resumedFrom >= partSize, 'the copy picked up where it left off instead of starting again');
+  // A fast machine can have the rest of the file already parked by the time it reconnects, which also counts.
+  const resumedFrom = B.lastResume ? B.lastResume.from : 0;
+  ok(resumedFrom >= partSize, 'the copy picked up where it left off instead of starting again (from ' + (resumedFrom / 1048576).toFixed(0) + ' MB)');
   ok(crypto.createHash('sha256').update(fs.readFileSync(path.join(B.sharedDir, 'site video.bin'))).digest('hex') === crypto.createHash('sha256').update(big).digest('hex'), 'the big file arrived byte for byte identical');
   const t0 = Date.now();
   fs.writeFileSync(path.join(B.sharedDir, 'speed.bin'), crypto.randomBytes(64 * 1024 * 1024));
