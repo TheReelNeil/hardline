@@ -41,6 +41,9 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "macOS" ] && [ -n "$MAC_CERT" ]; then
             export CSC_LINK="$MAC_CERT" CSC_KEY_PASSWORD="$MAC_CERT_PASSWORD"
+            # Apple's own linking certificate, so the Developer ID certificate can be traced back to Apple.
+            curl -fsSL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer \
+              && sudo security add-certificates -k /Library/Keychains/System.keychain "$RUNNER_TEMP/DeveloperIDG2CA.cer" || true
             echo "Signing with the Apple developer certificate and sending to Apple to be checked"
           else
             export CSC_IDENTITY_AUTO_DISCOVERY=false
