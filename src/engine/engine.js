@@ -9,7 +9,7 @@ const { Link } = require('./link');
 const { Discovery } = require('./discovery');
 const U = require('./util');
 
-const DEFAULTS = { clipboard: true, wifi: true, bin: true, keepBoth: true, resume: true, activity: true, thumbs: true };
+const DEFAULTS = { clipboard: true, wifi: true, bin: true, keepBoth: true, resume: true, activity: true, thumbs: true, watch: true, open: true, clipHistory: true, notes: true, peerStatus: true };
 const STABLE_MS = 400;        // a file must sit still this long before it is sent
 const BIN_DAYS = 30;
 const CHUNK = 256 * 1024;
@@ -56,6 +56,7 @@ class Engine extends EventEmitter {
     this.txQ = []; this.txBusy = false;
     this.nextId = 1; this.clock = 0; this.pairedAt = 0; this.lastProgress = 0;
     this.linkSpeed = 0; this.probing = false; this.probeWait = null; this.probeRx = null;
+    this.peerStatus = null; this.myStatus = null; this.watchBusy = false;
     this.winRules = o.winRules === undefined ? process.platform === 'win32' : o.winRules;
     this.log = o.log || (() => {});
   }
@@ -90,12 +91,13 @@ class Engine extends EventEmitter {
     } catch (e) { this.log('watch unavailable', e.message); }
     this.poll = setInterval(() => this.wantScan(0), this.o.pollMs || 4000);
     this.keeper = setInterval(() => this.run(() => this._purge()), 6 * 3600 * 1000);
+    this.watchTimer = setInterval(() => this._watchTick(), this.o.watchMs || 3000);
     this.run(() => this._purge());
     this.wantScan(0);
   }
   async stop() {
     this.stopped = true;
-    clearInterval(this.poll); clearInterval(this.keeper); clearTimeout(this.scanTimer); clearTimeout(this.saveTimer);
+    clearInterval(this.poll); clearInterval(this.keeper); clearInterval(this.watchTimer); clearTimeout(this.scanTimer); clearTimeout(this.saveTimer);
     if (this.disc) this.disc.stop();
     if (this.watcher) this.watcher.close();
     for (const l of [...this.pendingLinks, this.link]) if (l) l.close();
@@ -129,6 +131,8 @@ class Engine extends EventEmitter {
     this.clock = idx.clock || 0;
     this.activity = U.readJson(f('activity.json'), []);
     this.bin = U.readJson(path.join(this.binDir, 'index.json'), []);
+    this.note = Object.assign({ text: '', at: 0, base: 0 }, U.readJson(f('note.json'), {}));
+    this.watches = U.readJson(f('watches.json'), []);
   }
   _save() {
     try {
@@ -289,6 +293,8 @@ class Engine extends EventEmitter {
     if (this.device.peer && o.name && this.device.peer.name !== o.name) { this.device.peer.name = o.name; this._saveDevice(); }
     this._act('Connected to ' + this.peerName + (link.kind === 'wifi' ? ' over Wi-Fi' : ' by cable'));
     link.sendJson({ t: 'settings', s: this.settings, at: this.settingsAt });
+    if (this.note.at) link.sendJson({ t: 'note', text: this.note.text, at: this.note.at });
+    if (this.myStatus) link.sendJson({ t: 'status', s: this.myStatus });
     this.run(async () => {
       await this._scanOnce();
       if (this.link !== link) return;
@@ -335,7 +341,7 @@ class Engine extends EventEmitter {
       if (this.rx && this.rx.ws) this.rx.ws.destroy();
       this.rx = null;
       this.wants.clear(); this.retry.clear(); this.txQ = [];
-      this.probing = false; this.probeWait = null; this.probeRx = null; this.linkSpeed = 0;
+      this.probing = false; this.probeWait = null; this.probeRx = null; this.linkSpeed = 0; this.peerStatus = null;
       if (!link.quiet) this._act('Link lost. Changes will catch up when it is back.');
     }
     this.emit('change');
@@ -389,6 +395,10 @@ class Engine extends EventEmitter {
         }
         break;
       case 'clip': if (this.settings.clipboard) this.emit('clipboard', o); break;
+      case 'note': this._noteIn(o); break;
+      case 'note-ack': if (o.at === this.note.at && this.note.base !== this.note.at) { this.note.base = this.note.at; this._saveNote(); } break;
+      case 'status': if (o.s && typeof o.s === 'object') { this.peerStatus = { battery: typeof o.s.battery === 'number' ? o.s.battery : null, charging: !!o.s.charging, onBattery: !!o.s.onBattery, idle: Number(o.s.idle) || 0, locked: !!o.s.locked, at: Date.now() }; this.emit('change'); } break;
+      case 'open': if (this.settings.open && (o.kind === 'file' || o.kind === 'url')) this.emit('open-request', o); break;
       case 'probe': this.probeRx = o.id; break;
       case 'probe-end': if (this.probeRx === o.id) this.probeRx = null; link.sendJson({ t: 'probe-ack', id: o.id }); break;
       case 'probe-ack': {
@@ -410,8 +420,119 @@ class Engine extends EventEmitter {
     this._saveSettings();
     this._send({ t: 'settings', s: this.settings, at: this.settingsAt });
     if (k === 'wifi' && !v && this.link && this.link.kind === 'wifi') this.link.close();
+    if (k === 'peerStatus' && v && this.myStatus) this._send({ t: 'status', s: this.myStatus });
     this.emit('change');
   }
+  // ---------- shared notepad ----------
+  // One page of text. "base" is the version both machines last agreed on, the same idea as for files.
+  _saveNote() { U.writeJson(path.join(this.dataDir, 'note.json'), this.note); }
+  setNote(text) {
+    text = String(text).slice(0, 200000);
+    if (text === this.note.text) return;
+    this.note.text = text;
+    this.note.at = Math.max(Date.now(), this.note.at + 1);
+    this._saveNote();
+    this._send({ t: 'note', text, at: this.note.at });
+  }
+  _noteIn(o) {
+    const L = this.note;
+    if (typeof o.text !== 'string' || !(o.at > 0) || !this.device.peer) return;
+    const localChanged = L.at !== L.base;
+    const remoteChanged = o.at !== L.base;
+    if (!remoteChanged) return;                                   // the other machine has nothing newer, it takes ours
+    if (o.at === L.at && o.text === L.text) { L.base = L.at; this._saveNote(); return; }
+    if (!localChanged || o.text === L.text) {
+      L.text = o.text; L.at = Math.max(L.at, o.at); L.base = L.at;
+      if (L.at === o.at) this._send({ t: 'note-ack', at: o.at });
+    } else {
+      // Written on both while apart: keep both pieces, newest first. Both machines work this out identically.
+      const mineNewer = L.at > o.at || (L.at === o.at && this.device.id > this.device.peer.id);
+      const newer = mineNewer ? L.text : o.text, older = mineNewer ? o.text : L.text;
+      const olderName = mineNewer ? this.peerName : this.device.name;
+      L.text = (newer + '\n\n(Also written on ' + olderName + ')\n' + older).slice(0, 200000);
+      L.at = Math.max(L.at, o.at) + 1; L.base = L.at;
+    }
+    this._saveNote();
+    this.emit('note');
+    this.emit('change');
+  }
+
+  // ---------- open on the other machine, and status ----------
+  openOnPeer(o) {
+    if (!this.link || !this.settings.open) return false;
+    this._send(Object.assign({ t: 'open' }, o));
+    this._act((o.kind === 'url' ? 'A link' : o.name) + ' sent to open on ' + this.peerName);
+    return true;
+  }
+  // Resolves with the full path once a shared item has fully arrived here, or null if it does not in time.
+  async whenHere(name, ms) {
+    const t0 = Date.now();
+    for (;;) {
+      const f = this.list().find((x) => x.name === name);
+      const abs = path.join(this.sharedDir, name);
+      if (f && f.state === 'both' && await U.exists(abs)) return abs;
+      if (Date.now() - t0 > ms) return null;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  sendStatus(s) { this.myStatus = s; if (this.settings.peerStatus) this._send({ t: 'status', s }); }
+
+  // ---------- watched folders ----------
+  // New files saved into a watched folder are copied into the shared space, in a folder of the same name.
+  _saveWatches() { U.writeJson(path.join(this.dataDir, 'watches.json'), this.watches.map((w) => ({ dir: w.dir, name: w.name, since: w.since, seen: w.seen }))); }
+  async addWatch(dir) {
+    dir = path.resolve(dir);
+    const inside = (a, b) => a === b || a.startsWith(b + path.sep);
+    if (inside(dir, this.sharedDir) || inside(this.sharedDir, dir) || inside(dir, this.dataDir)) return 'That folder cannot be watched because it holds, or is inside, the Hardline folder.';
+    if (this.watches.some((w) => w.dir === dir)) return null;
+    let name = path.basename(dir) || 'Watched';
+    const taken = new Set(this.watches.map((w) => w.name.toLowerCase()));
+    for (let i = 2; taken.has(name.toLowerCase()); i++) name = path.basename(dir) + ' (' + i + ')';
+    this.watches.push({ dir, name, since: Date.now(), seen: {} });
+    this._saveWatches();
+    this.emit('change');
+    return null;
+  }
+  removeWatch(dir) {
+    this.watches = this.watches.filter((w) => w.dir !== dir);
+    this._saveWatches();
+    this.emit('change');
+  }
+  async _watchTick() {
+    if (this.watchBusy || this.stopped || !this.settings.watch || !this.watches.length) return;
+    this.watchBusy = true;
+    let copied = 0, dirty = false;
+    try {
+      for (const w of this.watches) {
+        let names;
+        try { names = await fsp.readdir(w.dir, { withFileTypes: true }); } catch (e) { continue; }
+        w.pend = w.pend || {};
+        for (const d of names) {
+          if (!d.isFile() || d.name.startsWith('.') || U.ignored(d.name)) continue;
+          let st;
+          try { st = await fsp.stat(path.join(w.dir, d.name)); } catch (e) { continue; }
+          if (st.mtimeMs < w.since && st.birthtimeMs < w.since) continue;      // was already there before watching began
+          const sig = st.size + ':' + st.mtimeMs;
+          if (w.seen[d.name] === sig) continue;
+          if (w.pend[d.name] !== sig) { w.pend[d.name] = sig; continue; }      // wait one more look, in case it is still being saved
+          try {
+            const destDir = path.join(this.sharedDir, w.name);
+            await fsp.mkdir(destDir, { recursive: true });
+            const tmp = path.join(destDir, '.hardline-in-' + crypto.randomBytes(4).toString('hex'));
+            await fsp.copyFile(path.join(w.dir, d.name), tmp);
+            await fsp.rename(tmp, path.join(destDir, d.name.normalize('NFC')));
+            w.seen[d.name] = sig; delete w.pend[d.name];
+            copied++; dirty = true;
+          } catch (e) { this.log('watch copy', e.message); }
+        }
+        const keys = Object.keys(w.seen);
+        if (keys.length > 3000) for (const k of keys.slice(0, 1000)) delete w.seen[k];
+      }
+    } finally { this.watchBusy = false; }
+    if (dirty) this._saveWatches();
+    if (copied) this.wantScan(0);
+  }
+
   sendClipboard(o) { if (this.settings.clipboard) this._send(Object.assign({ t: 'clip' }, o)); }
 
   // ---------- deciding what to do with one file ----------
@@ -807,6 +928,9 @@ class Engine extends EventEmitter {
       bin: this.bin.map((g) => ({ id: g.id, name: g.name, when: g.when, by: g.by, size: g.size, count: g.count, dir: g.dir, daysLeft: Math.max(0, BIN_DAYS - Math.floor((Date.now() - g.when) / 86400000)) })),
       activity: this.activity.slice(0, 80),
       sharedDir: this.sharedDir,
+      noteAt: this.note.at,
+      peerStatus: this.settings.peerStatus ? this.peerStatus : null,
+      watches: this.watches.map((w) => ({ dir: w.dir, name: w.name })),
     };
   }
 }

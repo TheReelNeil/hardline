@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, clipboard, screen, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, clipboard, screen, nativeTheme, powerMonitor } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -70,7 +70,10 @@ function setMini(on) {
 function showWindow() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 
 function fullState() {
-  return Object.assign(engine.state(), { platform: process.platform, startAtLogin: !!local.startAtLogin, mini: !!local.mini });
+  return Object.assign(engine.state(), {
+    platform: process.platform, startAtLogin: !!local.startAtLogin, mini: !!local.mini,
+    clips: engine.settings.clipHistory ? clips.map((x) => ({ id: x.id, t: x.t, kind: x.kind, from: x.from, preview: x.kind === 'text' ? x.text.slice(0, 240) : x.label, thumb: x.thumb || null })) : [],
+  });
 }
 let pushTimer = null;
 function push() {
@@ -119,14 +122,58 @@ function clipSignature() {
   }
   return { sig: '' };
 }
+// Clipboard history: the last 20 things copied on either machine, kept on this computer.
+let clips = [];
+const clipsFile = () => path.join(app.getPath('userData'), 'clips.json');
+const clipsDir = () => path.join(app.getPath('userData'), 'clips');
+function saveClips() { try { U.writeJson(clipsFile(), clips); } catch (e) {} }
+function clipAdd(c, from) {
+  if (!engine || !engine.settings.clipHistory || !c || !c.sig) return;
+  const old = clips.find((x) => x.sig === c.sig);
+  if (old) { old.t = Date.now(); old.from = from; clips = [old, ...clips.filter((x) => x !== old)]; }
+  else {
+    const item = { id: Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), t: Date.now(), sig: c.sig, from };
+    if (c.text) { item.kind = 'text'; item.text = c.text.slice(0, 100000); }
+    else {
+      try {
+        fs.mkdirSync(clipsDir(), { recursive: true });
+        fs.writeFileSync(path.join(clipsDir(), item.id + '.png'), c.img.toPNG());
+        const s = c.img.getSize();
+        item.kind = 'image'; item.label = 'Picture, ' + s.width + ' by ' + s.height; item.thumb = c.img.resize({ height: 84 }).toDataURL();
+      } catch (e) { return; }
+    }
+    clips.unshift(item);
+    while (clips.length > 20) { const x = clips.pop(); if (x.kind === 'image') fs.rm(path.join(clipsDir(), x.id + '.png'), { force: true }, () => {}); }
+  }
+  saveClips();
+  push();
+}
+function clipUse(id) {
+  const x = clips.find((c) => c.id === id);
+  if (!x) return;
+  try {
+    if (x.kind === 'text') clipboard.writeText(x.text);
+    else clipboard.writeImage(nativeImage.createFromPath(path.join(clipsDir(), x.id + '.png')));
+  } catch (e) {}
+}
+function clipClear() {
+  for (const x of clips) if (x.kind === 'image') fs.rm(path.join(clipsDir(), x.id + '.png'), { force: true }, () => {});
+  clips = [];
+  saveClips();
+  push();
+}
 function clipboardTick() {
-  if (!engine || !engine.link || !engine.settings.clipboard) { lastClip = ''; return; }
+  if (!engine) return;
+  const share = !!engine.link && engine.settings.clipboard;
+  if (!share && !engine.settings.clipHistory) { lastClip = ''; return; }
   let c;
   try { c = clipSignature(); } catch (e) { return; }
-  if (!lastClip) { lastClip = c.sig || 'empty'; return; }        // do not send whatever was copied before the link came up
+  if (!lastClip) { lastClip = c.sig || 'empty'; return; }        // ignore whatever was copied before Hardline started watching
   if (!c.sig || c.sig === lastClip) return;
   lastClip = c.sig;
   if (concealed()) return;
+  clipAdd(c, 'me');
+  if (!share) return;
   if (c.text) { if (c.text.length < 2000000) engine.sendClipboard({ kind: 'text', data: c.text }); return; }
   const png = c.img.toPNG();
   if (png.length < 20 * 1024 * 1024) engine.sendClipboard({ kind: 'image', data: png.toString('base64') });
@@ -135,8 +182,19 @@ function clipboardIn(o) {
   try {
     if (o.kind === 'text' && typeof o.data === 'string') clipboard.writeText(o.data);
     else if (o.kind === 'image') clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(o.data, 'base64')));
-    lastClip = clipSignature().sig || 'empty';
+    const c = clipSignature();
+    lastClip = c.sig || 'empty';
+    clipAdd(c, 'peer');
   } catch (e) {}
+}
+
+// What this machine tells the other one about itself.
+let battery = null, locked = false;
+function sendStatus() {
+  if (!engine) return;
+  let onBattery = false, idle = 0;
+  try { onBattery = powerMonitor.isOnBatteryPower(); idle = powerMonitor.getSystemIdleTime(); } catch (e) {}
+  engine.sendStatus({ battery: battery ? Math.round(battery.level * 100) : null, charging: battery ? !!battery.charging : false, onBattery, idle, locked });
 }
 
 // ---------- thumbnails ----------
@@ -171,6 +229,25 @@ app.whenReady().then(async () => {
   engine.on('progress', push);
   engine.on('pair-request', () => { setMini(false); push(); showWindow(); });
   engine.on('clipboard', clipboardIn);
+  clips = U.readJson(clipsFile(), []);
+  engine.on('note', () => { if (win && !win.isDestroyed()) win.webContents.send('note', engine.note.text); });
+  engine.on('open-request', async (o) => {
+    const toast = (text) => { if (win && !win.isDestroyed()) win.webContents.send('toast', { text }); };
+    if (o.kind === 'url') {
+      if (typeof o.url === 'string' && /^https?:\/\//i.test(o.url) && o.url.length < 4000) { shell.openExternal(o.url); toast('Opened a link sent from ' + engine.peerName); }
+      return;
+    }
+    if (!safeName(o.name)) return;
+    const abs = await engine.whenHere(o.name, 30000);
+    if (abs) { shell.openPath(abs); toast(o.name + ' opened, sent from ' + engine.peerName); }
+  });
+  setInterval(sendStatus, 20000);
+  setTimeout(sendStatus, 3000);
+  try {
+    powerMonitor.on('lock-screen', () => { locked = true; sendStatus(); });
+    powerMonitor.on('unlock-screen', () => { locked = false; sendStatus(); });
+    powerMonitor.on('resume', () => { locked = false; sendStatus(); });
+  } catch (e) {}
   setInterval(clipboardTick, 800);
   if (isMac) U.refreshMacPorts();
 
@@ -218,6 +295,19 @@ app.whenReady().then(async () => {
     push();
   });
   ipcMain.handle('set-mini', (_e, on) => setMini(!!on));
+  ipcMain.handle('open-on-peer', (_e, name) => safeName(name) && engine.openOnPeer({ kind: 'file', name }));
+  ipcMain.handle('open-url-on-peer', (_e, url) => typeof url === 'string' && /^https?:\/\//i.test(url) && url.length < 4000 && engine.openOnPeer({ kind: 'url', url }));
+  ipcMain.handle('watch-add', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Choose a folder to watch', buttonLabel: 'Watch this folder', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return engine.addWatch(r.filePaths[0]);
+  });
+  ipcMain.handle('watch-remove', (_e, dir) => engine.removeWatch(String(dir)));
+  ipcMain.handle('note-get', () => engine.note.text);
+  ipcMain.handle('note-set', (_e, text) => engine.setNote(String(text)));
+  ipcMain.handle('clip-use', (_e, id) => clipUse(String(id)));
+  ipcMain.handle('clip-clear', () => clipClear());
+  ipcMain.on('battery', (_e, b) => { if (b && typeof b.level === 'number') { battery = { level: Math.min(1, Math.max(0, b.level)), charging: !!b.charging }; sendStatus(); } });
   ipcMain.handle('test-speed', () => engine.testSpeed());
   ipcMain.handle('pair', (_e, yes) => (yes ? engine.pairAccept() : engine.pairReject()));
   ipcMain.handle('unpair', () => engine.unpair());

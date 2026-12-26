@@ -114,6 +114,16 @@ button.stat { display: block; }
 .modal-card { width: min(420px, 86vw); padding: 28px; border-radius: 26px; background: var(--s); display: flex; flex-direction: column; gap: 14px; text-align: center; }
 .code { align-self: center; padding: 14px 28px; border-radius: 18px; font-size: 34px; font-weight: 600; letter-spacing: 8px; padding-right: 20px; }
 .modal-actions { display: flex; justify-content: center; gap: 16px; margin-top: 4px; }
+.tabs { flex-wrap: wrap; border-radius: 26px; }
+.note { flex: 1; min-height: 260px; width: 100%; resize: none; border: 0; border-radius: 22px; padding: 20px 22px; background: var(--s); color: var(--ink); font: inherit; line-height: 1.5; user-select: text; }
+.note:focus { outline: none; }
+.clip-text { font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.watch { padding: 20px 22px 18px; display: flex; flex-direction: column; gap: 8px; }
+.watch .btn { align-self: flex-start; margin-top: 6px; }
+.watch-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.watch-row .txt { flex: 1; min-width: 0; }
+.watch-row .path { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+[hidden] { display: none !important; }
 .icon-btn.small { width: 28px; height: 28px; box-shadow: 3px 3px 7px var(--sd), -3px -3px 7px var(--sl); }
 .bar .icon-btn { flex: none; width: 44px; height: 44px; box-shadow: 5px 5px 11px var(--sd), -5px -5px 11px var(--sl); -webkit-app-region: no-drag; }
 .mini-view { display: none; }

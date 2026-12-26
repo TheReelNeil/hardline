@@ -49,6 +49,8 @@
       <button class="tab press" data-tab="files" title="Everything in the shared space">Files</button>
       <button class="tab press" data-tab="activity" title="What changed and where">Activity</button>
       <button class="tab press" data-tab="bin" title="Deleted files, kept for 30 days">Bin</button>
+      <button class="tab press" data-tab="clips" title="The last 20 things copied on either machine">Clipboard</button>
+      <button class="tab press" data-tab="notes" title="One page of notes, the same on both machines">Notes</button>
     </div>
     <div id="view-files" class="view">
       <div class="well inset-deep" id="well">
@@ -62,6 +64,14 @@
       <div class="bin-head"><div class="muted">Deleted files are kept here for 30 days, then removed for good.</div><button class="btn small raised-sm press" id="empty-bin" title="Remove everything in the bin on this machine for good">Empty bin</button></div>
       <div class="panel raised" id="bin"></div>
     </div>
+    <div id="view-clips" class="view" hidden>
+      <div class="bin-head"><div class="muted">The last 20 things copied on either machine. Press Copy to use one again.</div><button class="btn small raised-sm press" id="clips-clear" title="Forget everything in this list on this machine">Clear</button></div>
+      <div class="panel raised" id="clips"></div>
+    </div>
+    <div id="view-notes" class="view" hidden>
+      <div class="muted">One page of notes, the same on both machines. It saves as you type.</div>
+      <textarea id="note" class="note inset-deep" spellcheck="true" aria-label="Shared notes" placeholder="Type here"></textarea>
+    </div>
   </section>
 
   <aside class="right">
@@ -73,6 +83,13 @@
     <div class="stats">
       <button class="stat inset press" id="stat-link-box" title="How the two machines are joined and how fast the link is. Click to measure the speed again."><div class="muted small">Link</div><div class="strong" id="stat-link"></div><div class="muted small" id="stat-link-sub"></div></button>
       <div class="stat inset"><div class="muted small">Shared</div><div class="strong" id="stat-shared"></div></div>
+      <div class="stat inset" id="stat-peer-box" title="What the other machine reports about itself: battery and whether it is being used"><div class="muted small">Other machine</div><div class="strong" id="stat-peer"></div><div class="muted small" id="stat-peer-sub"></div></div>
+    </div>
+    <div class="panel raised watch">
+      <h2>Watched folders</h2>
+      <div class="muted small">New files saved into these folders on this machine are added by themselves</div>
+      <div id="watches"></div>
+      <button class="btn small raised-sm press" id="watch-add" title="Choose a folder, such as Screenshots or Scans. Files already in it are left alone. New ones are copied into Hardline.">Watch a folder</button>
     </div>
     <div class="links">
       <button class="quiet press" id="open-folder" title="Open the real folder on this computer that holds the shared files">Open the shared folder</button>
@@ -83,7 +100,7 @@
 
 <div class="status glass" id="status"></div>
 <div class="toast glass" id="toast" hidden></div>
-<div class="drop-veil" id="veil" hidden><div class="veil-card raised">Let go to add to Hardline</div></div>
+<div class="drop-veil" id="veil" hidden><div class="veil-card raised" id="veil-text">Let go to add to Hardline</div></div>
 <div class="modal" id="pair" hidden>
   <div class="modal-card raised">
     <h2 id="pair-title"></h2>

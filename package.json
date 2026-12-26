@@ -1,7 +1,7 @@
 {
   "name": "hardline",
   "productName": "Hardline",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A shared folder between two computers joined by a cable",
   "main": "src/main.js",
   "author": "Neil Wake",

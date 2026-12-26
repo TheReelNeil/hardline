@@ -15,7 +15,7 @@ let passed = 0;
 
 async function mk(name, extra) {
   const root = path.join(base, name);
-  const e = new Engine(Object.assign({ dataDir: path.join(root, 'data'), sharedDir: path.join(root, 'shared'), name, discovery: false, pollMs: 300, winRules: false, log: (...a) => verbose && console.log('  [' + name + ']', ...a) }, extra));
+  const e = new Engine(Object.assign({ dataDir: path.join(root, 'data'), sharedDir: path.join(root, 'shared'), name, discovery: false, pollMs: 300, watchMs: 300, winRules: false, log: (...a) => verbose && console.log('  [' + name + ']', ...a) }, extra));
   e.on('pair-request', (r) => { codes[name] = r.code; e.pairAccept(); });
   await e.start();
   return e;
@@ -203,6 +203,56 @@ async function join(a, b) { b.connect('127.0.0.1', a.port); await waitFor(() => 
   await sleep(1500);
   await settled(A, B);
   } else console.log('      (skipped here, this machine is Windows and cannot create the test name)');
+
+  console.log('Shared notepad');
+  A.setNote('Ring the supplier about the gate');
+  await waitFor(() => B.note.text === 'Ring the supplier about the gate' && A.note.base === A.note.at, 'note reaches the Mac');
+  ok(true, 'a note typed on the PC appears on the Mac');
+  B.setNote('Ring the supplier about the gate\nDone, delivery Friday');
+  await waitFor(() => A.note.text.endsWith('delivery Friday'), 'note edit reaches the PC');
+  ok(true, 'an edit on the Mac comes back to the PC');
+  await cut(A, B);
+  A.setNote(A.note.text + '\nPC line');
+  await sleep(20);
+  B.setNote(B.note.text + '\nMac line');
+  await join(A, B);
+  await waitFor(() => A.note.text === B.note.text && A.note.at === B.note.at, 'notes agree');
+  ok(A.note.text.includes('PC line') && A.note.text.includes('Mac line'), 'notes written on both while unplugged are both kept and the two machines agree');
+
+  console.log('Open on the other machine, and status');
+  let opened = null;
+  B.on('open-request', (o) => { opened = o; });
+  ok(A.openOnPeer({ kind: 'file', name: 'latest.txt' }) === true, 'the PC can ask the Mac to open a file');
+  await waitFor(() => opened && opened.name === 'latest.txt', 'open request arrives');
+  ok((await B.whenHere('latest.txt', 3000)) === path.join(B.sharedDir, 'latest.txt'), 'the Mac finds that file ready to open');
+  A.setSetting('open', false);
+  await waitFor(() => B.settings.open === false, 'open switch reaches the Mac');
+  opened = null;
+  ok(A.openOnPeer({ kind: 'url', url: 'https://example.com' }) === false && !opened, 'with the switch off nothing is sent to open');
+  A.setSetting('open', true);
+  A.sendStatus({ battery: 82, charging: true, onBattery: false, idle: 5, locked: false });
+  await waitFor(() => B.state().peerStatus && B.state().peerStatus.battery === 82, 'status reaches the Mac');
+  ok(B.state().peerStatus.charging === true, 'the other machine sees the battery level and charging state');
+
+  console.log('Watched folders');
+  const shots = path.join(base, 'Screenshots');
+  fs.mkdirSync(shots);
+  fs.writeFileSync(path.join(shots, 'old shot.png'), 'was here before');
+  await sleep(50);
+  ok((await A.addWatch(shots)) === null && A.state().watches.length === 1, 'a folder can be set to be watched');
+  ok(typeof (await A.addWatch(A.sharedDir)) === 'string', 'the Hardline folder itself is refused');
+  await sleep(50);
+  fs.writeFileSync(path.join(shots, 'new shot.png'), 'taken after watching began');
+  await waitFor(() => has(B, 'Screenshots/new shot.png'), 'watched file reaches the Mac', 15000);
+  ok(!has(A, 'Screenshots/old shot.png') && !has(B, 'Screenshots/old shot.png'), 'a new file in the watched folder appears on both machines, and files already there are left alone');
+  fs.writeFileSync(path.join(shots, 'new shot.png'), 'saved again with changes');
+  await waitFor(() => has(B, 'Screenshots/new shot.png') && read(B, 'Screenshots/new shot.png') === 'saved again with changes', 'watched update reaches the Mac', 15000);
+  ok(fs.existsSync(path.join(shots, 'new shot.png')), 'saving it again sends the new version, and the original stays where it was');
+  fs.unlinkSync(path.join(B.sharedDir, 'Screenshots', 'new shot.png'));
+  await sleep(2500);
+  await settled(A, B);
+  ok(!has(A, 'Screenshots/new shot.png') && fs.existsSync(path.join(shots, 'new shot.png')), 'deleting it in Hardline does not bring it back or touch the watched folder');
+  A.removeWatch(shots);
 
   console.log('Restarting both programs');
   const before = listing(A);
